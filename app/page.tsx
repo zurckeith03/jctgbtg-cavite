@@ -503,7 +503,7 @@ export default function Home() {
               <div key={branch} className={styles.modalSection}>
                 <h3 className={styles.modalBranch}>📍 {branch.charAt(0).toUpperCase() + branch.slice(1)}</h3>
                 {branchRoles.map(([key, label]) => {
-                  const val = (modal as Record<string, unknown>)[`${branch}_${key}`] as string
+                  const val = (modal as unknown as Record<string, unknown>)[`${branch}_${key}`] as string
                   return (
                     <div key={key} className={styles.modalRow}>
                       <span className={styles.modalLabel}>{label}</span>
