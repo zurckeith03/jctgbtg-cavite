@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { sql, initDB } from '@/lib/db'
-import { put } from '@vercel/blob'
+import { query, initDB } from '@/lib/db'
+import { uploadFile } from '@/lib/storage'
 
 export async function GET(request: NextRequest) {
   try {
@@ -9,14 +9,13 @@ export async function GET(request: NextRequest) {
     const q = searchParams.get('q') || ''
 
     const rows = q
-      ? await sql`
-          SELECT * FROM gbs_sessions
-          WHERE topic ILIKE ${'%' + q + '%'}
-             OR facilitator ILIKE ${'%' + q + '%'}
-             OR branch ILIKE ${'%' + q + '%'}
-          ORDER BY session_date DESC
-        `
-      : await sql`SELECT * FROM gbs_sessions ORDER BY session_date DESC`
+      ? await query(
+          `SELECT * FROM gbs_sessions
+           WHERE topic ILIKE $1 OR facilitator ILIKE $1 OR branch ILIKE $1
+           ORDER BY session_date DESC`,
+          [`%${q}%`]
+        )
+      : await query(`SELECT * FROM gbs_sessions ORDER BY session_date DESC`)
 
     return NextResponse.json(rows)
   } catch (err) {
@@ -45,20 +44,18 @@ export async function POST(request: NextRequest) {
     let ppt_url: string | null = null
 
     if (file && file.size > 0) {
-      const blob = await put(`gbs/${Date.now()}-${file.name}`, file, {
-        access: 'public',
-      })
-      ppt_filename = file.name
-      ppt_url = blob.url
+      const uploaded = await uploadFile('gbs', file)
+      ppt_filename = uploaded.filename
+      ppt_url = uploaded.url
     }
 
-    const result = await sql`
-      INSERT INTO gbs_sessions (session_date, topic, facilitator, branch, gbs_link, notes, ppt_filename, ppt_url)
-      VALUES (${session_date}, ${topic}, ${facilitator || null}, ${branch || 'All Branches'}, ${gbs_link}, ${notes || null}, ${ppt_filename}, ${ppt_url})
-      RETURNING *
-    `
+    const rows = await query(
+      `INSERT INTO gbs_sessions (session_date, topic, facilitator, branch, gbs_link, notes, ppt_filename, ppt_url)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+      [session_date, topic, facilitator || null, branch || 'All Branches', gbs_link, notes || null, ppt_filename, ppt_url]
+    )
 
-    return NextResponse.json(result[0])
+    return NextResponse.json(rows[0])
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 })
   }
@@ -70,7 +67,7 @@ export async function DELETE(request: NextRequest) {
     const id = searchParams.get('id')
     if (!id) return NextResponse.json({ error: 'ID required' }, { status: 400 })
 
-    await sql`DELETE FROM gbs_sessions WHERE id = ${id}`
+    await query(`DELETE FROM gbs_sessions WHERE id = $1`, [id])
     return NextResponse.json({ success: true })
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 })

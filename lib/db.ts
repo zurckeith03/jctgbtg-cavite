@@ -1,14 +1,31 @@
-import { neon } from '@neondatabase/serverless'
+import { Pool } from 'pg'
 
 if (!process.env.DATABASE_URL) {
   throw new Error('DATABASE_URL environment variable is not set')
 }
 
-export const sql = neon(process.env.DATABASE_URL)
+const globalForPg = globalThis as unknown as { pool: Pool }
 
-// Initialize all tables
+export const pool = globalForPg.pool ?? new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false },
+  max: 10,
+})
+
+if (process.env.NODE_ENV !== 'production') globalForPg.pool = pool
+
+export async function query(text: string, params?: unknown[]) {
+  const client = await pool.connect()
+  try {
+    const res = await client.query(text, params)
+    return res.rows
+  } finally {
+    client.release()
+  }
+}
+
 export async function initDB() {
-  await sql`
+  await query(`
     CREATE TABLE IF NOT EXISTS sunday_services (
       id SERIAL PRIMARY KEY,
       service_date DATE NOT NULL,
@@ -20,9 +37,9 @@ export async function initDB() {
       ppt_url TEXT,
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
-  `
+  `)
 
-  await sql`
+  await query(`
     CREATE TABLE IF NOT EXISTS branch_lineups (
       id SERIAL PRIMARY KEY,
       lineup_date DATE NOT NULL,
@@ -47,9 +64,9 @@ export async function initDB() {
       mendez_usher TEXT,
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
-  `
+  `)
 
-  await sql`
+  await query(`
     CREATE TABLE IF NOT EXISTS gbs_sessions (
       id SERIAL PRIMARY KEY,
       session_date DATE NOT NULL,
@@ -62,5 +79,5 @@ export async function initDB() {
       ppt_url TEXT,
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
-  `
+  `)
 }

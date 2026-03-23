@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { sql, initDB } from '@/lib/db'
-import { put } from '@vercel/blob'
+import { query, initDB } from '@/lib/db'
+import { uploadFile } from '@/lib/storage'
 
 export async function GET(request: NextRequest) {
   try {
@@ -9,14 +9,13 @@ export async function GET(request: NextRequest) {
     const q = searchParams.get('q') || ''
 
     const rows = q
-      ? await sql`
-          SELECT * FROM sunday_services
-          WHERE sermon_title ILIKE ${'%' + q + '%'}
-             OR speaker ILIKE ${'%' + q + '%'}
-             OR branch ILIKE ${'%' + q + '%'}
-          ORDER BY service_date DESC
-        `
-      : await sql`SELECT * FROM sunday_services ORDER BY service_date DESC`
+      ? await query(
+          `SELECT * FROM sunday_services
+           WHERE sermon_title ILIKE $1 OR speaker ILIKE $1 OR branch ILIKE $1
+           ORDER BY service_date DESC`,
+          [`%${q}%`]
+        )
+      : await query(`SELECT * FROM sunday_services ORDER BY service_date DESC`)
 
     return NextResponse.json(rows)
   } catch (err) {
@@ -44,20 +43,18 @@ export async function POST(request: NextRequest) {
     let ppt_url: string | null = null
 
     if (file && file.size > 0) {
-      const blob = await put(`sunday-service/${Date.now()}-${file.name}`, file, {
-        access: 'public',
-      })
-      ppt_filename = file.name
-      ppt_url = blob.url
+      const uploaded = await uploadFile('sunday-service', file)
+      ppt_filename = uploaded.filename
+      ppt_url = uploaded.url
     }
 
-    const result = await sql`
-      INSERT INTO sunday_services (service_date, sermon_title, speaker, branch, youtube_link, ppt_filename, ppt_url)
-      VALUES (${service_date}, ${sermon_title}, ${speaker || null}, ${branch || 'All Branches'}, ${youtube_link}, ${ppt_filename}, ${ppt_url})
-      RETURNING *
-    `
+    const rows = await query(
+      `INSERT INTO sunday_services (service_date, sermon_title, speaker, branch, youtube_link, ppt_filename, ppt_url)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+      [service_date, sermon_title, speaker || null, branch || 'All Branches', youtube_link, ppt_filename, ppt_url]
+    )
 
-    return NextResponse.json(result[0])
+    return NextResponse.json(rows[0])
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 })
   }
@@ -69,7 +66,7 @@ export async function DELETE(request: NextRequest) {
     const id = searchParams.get('id')
     if (!id) return NextResponse.json({ error: 'ID required' }, { status: 400 })
 
-    await sql`DELETE FROM sunday_services WHERE id = ${id}`
+    await query(`DELETE FROM sunday_services WHERE id = $1`, [id])
     return NextResponse.json({ success: true })
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 })
